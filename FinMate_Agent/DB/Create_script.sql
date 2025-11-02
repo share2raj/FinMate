@@ -12,12 +12,13 @@ CREATE TABLE users (
 CREATE TABLE goals (
     goal_id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
-    goal_name VARCHAR(100) NOT NULL,
-    goal_amount DECIMAL(15,2) NOT NULL,
-    current_value DECIMAL(15,2) DEFAULT 0,
+    goal_name VARCHAR(100),
+    goal_amount DECIMAL(15,2),
+    current_value DECIMAL(15,2),
+    monthly_contribution DECIMAL(12,2) DEFAULT 0.00,  -- 👈 new field
     target_date DATE,
-    category ENUM('Retirement', 'Education', 'Vacation', 'House', 'Other') DEFAULT 'Other',
-    status ENUM('Active', 'Completed', 'Paused') DEFAULT 'Active',
+    category VARCHAR(50),
+    status VARCHAR(20) DEFAULT 'Active',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(user_id)
 );

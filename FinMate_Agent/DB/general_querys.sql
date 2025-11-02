@@ -1,5 +1,8 @@
 
 select * from users;
+select * from goals;
+select * from investments;
+select * from goal_investment_allocation;
 
 -- View all goals with current progress
 SELECT 

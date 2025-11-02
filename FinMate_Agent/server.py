@@ -59,76 +59,150 @@ def get_db_connection():
 
 def list_all_goals(user_id: int):
     """List all financial goals for a given user."""
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-    cursor.execute("""
-        SELECT goal_id, goal_name, goal_amount, current_value, target_date, category, status
-        FROM goals
-        WHERE user_id = %s
-        ORDER BY created_at DESC;
-    """, (user_id,))
-    goals = cursor.fetchall()
-    conn.close()
-    return {"success": True, "goals": goals}
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT goal_id, goal_name, goal_amount, current_value, target_date, category, status
+            FROM goals
+            WHERE user_id = %s
+            ORDER BY created_at DESC;
+        """, (user_id,))
+        goals = cursor.fetchall()
+        conn.close()
+        return {"success": True, "goals": goals}
+    except Exception as e:
+        import traceback, logging
+        logging.error("Error in list_all_goals: %s\n%s", str(e), traceback.format_exc())
+        return {"error": f"Exception in list_all_goals: {str(e)}"}
 
 
 def get_goal_progress(user_id: int, goal_id: int):
-    """Get progress of a specific goal including linked investments."""
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-    query = """
-        SELECT 
-            g.goal_name,
-            g.goal_amount,
-            g.current_value,
-            ROUND((g.current_value / g.goal_amount) * 100, 2) AS progress_percent,
-            g.target_date,
-            g.status
-        FROM goals g
-        WHERE g.user_id = %s AND g.goal_id = %s;
-    """
-    cursor.execute(query, (user_id, goal_id))
-    goal = cursor.fetchone()
-    conn.close()
+    """Get progress of a specific goal including forecast based on monthly contribution."""
+    import math
+    from datetime import datetime
+    import logging, traceback
 
-    if not goal:
-        return {"success": False, "message": "Goal not found."}
-    return {"success": True, "goal_progress": goal}
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        # Include monthly_contribution column for forecast logic
+        query = """
+            SELECT 
+                g.goal_name,
+                g.goal_amount,
+                g.current_value,
+                g.monthly_contribution,
+                ROUND((g.current_value / g.goal_amount) * 100, 2) AS progress_percent,
+                g.target_date,
+                g.status
+            FROM goals g
+            WHERE g.user_id = %s AND g.goal_id = %s;
+        """
+        cursor.execute(query, (user_id, goal_id))
+        goal = cursor.fetchone()
+        conn.close()
+
+        if not goal:
+            return {"success": False, "message": "Goal not found."}
+
+        # Base response (existing behavior)
+        response = {"success": True, "goal_progress": goal}
+
+        # --- Add forecast logic if monthly_contribution exists ---
+        monthly_contribution = float(goal.get("monthly_contribution") or 0)
+        if monthly_contribution > 0:
+            goal_name = goal["goal_name"]
+            goal_amount = float(goal["goal_amount"])
+            current_value = float(goal["current_value"])
+            target_date = goal["target_date"]
+
+            today = datetime.today()
+            months_left = max(1, (target_date.year - today.year) * 12 + (target_date.month - today.month))
+            remaining_amount = goal_amount - current_value
+
+            if remaining_amount <= 0:
+                forecast_msg = f"🎉 Congratulations! You've already achieved your goal '{goal_name}'."
+                status = "completed"
+                months_needed = 0
+            else:
+                months_needed = math.ceil(remaining_amount / monthly_contribution)
+                status = "on track" if months_needed <= months_left else "behind schedule"
+
+                forecast_msg = (
+                    f"At your current monthly saving of ₹{monthly_contribution:,.0f}, "
+                    f"you’ll reach your goal in about {months_needed} months."
+                )
+
+                if status == "on track":
+                    forecast_msg += f" 🎯 You’re on track to achieve it by {target_date}."
+                else:
+                    forecast_msg += (
+                        f" ⏳ You’ll need around {months_needed - months_left} extra months beyond {target_date}. "
+                        "Consider increasing your monthly contribution."
+                    )
+
+            # Attach forecast to response
+            response["goal_progress"]["forecast"] = {
+                "monthly_contribution": monthly_contribution,
+                "months_left": months_left,
+                "months_needed": months_needed,
+                "status": status,
+                "forecast_message": forecast_msg
+            }
+
+        logging.info(f"Returning goal progress with forecast: {response}")
+        return response
+
+    except Exception as e:
+        logging.error("Error in get_goal_progress: %s\n%s", str(e), traceback.format_exc())
+        return {"error": f"Exception in get_goal_progress: {str(e)}"}
 
 
 def list_investments(user_id: int):
     """List all investments belonging to a user."""
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-    cursor.execute("""
-        SELECT investment_id, investment_name, investment_type, invested_amount,
-               current_value, risk_level, start_date
-        FROM investments
-        WHERE user_id = %s
-        ORDER BY start_date DESC;
-    """, (user_id,))
-    investments = cursor.fetchall()
-    conn.close()
-    return {"success": True, "investments": investments}
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT investment_id, investment_name, investment_type, invested_amount,
+                   current_value, risk_level, start_date
+            FROM investments
+            WHERE user_id = %s
+            ORDER BY start_date DESC;
+        """, (user_id,))
+        investments = cursor.fetchall()
+        conn.close()
+        return {"success": True, "investments": investments}
+    except Exception as e:
+        import traceback, logging
+        logging.error("Error in list_investments: %s\n%s", str(e), traceback.format_exc())
+        return {"error": f"Exception in list_investments: {str(e)}"}
 
 
 def get_investments_for_goal(goal_id: int):
     """Fetch investments linked to a specific goal and their allocation percentages."""
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-    cursor.execute("""
-        SELECT 
-            i.investment_name,
-            i.investment_type,
-            i.current_value,
-            a.allocation_percentage
-        FROM goal_investment_allocation a
-        JOIN investments i ON a.investment_id = i.investment_id
-        WHERE a.goal_id = %s;
-    """, (goal_id,))
-    allocations = cursor.fetchall()
-    conn.close()
-    return {"success": True, "allocations": allocations}
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT 
+                i.investment_name,
+                i.investment_type,
+                i.current_value,
+                a.allocation_percentage
+            FROM goal_investment_allocation a
+            JOIN investments i ON a.investment_id = i.investment_id
+            WHERE a.goal_id = %s;
+        """, (goal_id,))
+        allocations = cursor.fetchall()
+        conn.close()
+        return {"success": True, "allocations": allocations}
+    except Exception as e:
+        import traceback, logging
+        logging.error("Error in get_investments_for_goal: %s\n%s", str(e), traceback.format_exc())
+        return {"error": f"Exception in get_investments_for_goal: {str(e)}"}
 
 
 def get_goal_summary(user_id: int):
